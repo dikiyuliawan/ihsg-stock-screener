@@ -19,7 +19,7 @@ const jetbrainsMono = JetBrains_Mono({
 export const metadata: Metadata = {
   title: "IHSG Scanner — Analisa Teknikal, BOW, Volume & Elliott Wave BEI",
   description:
-    "Screener saham IHSG (BEI) untuk mendeteksi peluang entry teknikal: Buy on Weakness, Volume Breakout, Akumulasi, estimasi Elliott Wave, dan kalkulator lot Rupiah.",
+    "Screener saham IHSG (BEI) untuk mendeteksi peluang entry teknikal: Buy on Weakness (BOW), Buy on Breakout (BOB), Akumulasi, estimasi Elliott Wave, dan kalkulator lot Rupiah.",
 };
 
 export default function RootLayout({

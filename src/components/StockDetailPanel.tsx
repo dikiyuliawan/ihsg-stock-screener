@@ -472,7 +472,7 @@ export function StockDetailPanel({
                   {setup.entry.type === "LIMIT_BOW"
                     ? "BOW Limit"
                     : setup.entry.type === "BREAKOUT_BUY"
-                    ? "Breakout"
+                    ? "BOB"
                     : "Pullback"}
                 </span>
               </div>

@@ -37,7 +37,7 @@ export function getStrategyLabel(strategy: SetupStrategy): string {
     case "BUY_ON_WEAKNESS":
       return "Buy on Weakness";
     case "VOLUME_BREAKOUT":
-      return "Volume Breakout";
+      return "Buy on Breakout";
     case "TREND_PULLBACK":
       return "Trend Pullback";
     case "EARLY_REVERSAL":
@@ -52,7 +52,7 @@ export function getStrategyShortTag(strategy: SetupStrategy): string {
     case "BUY_ON_WEAKNESS":
       return "BOW";
     case "VOLUME_BREAKOUT":
-      return "Vol Breakout";
+      return "BOB";
     case "TREND_PULLBACK":
       return "Pullback";
     case "EARLY_REVERSAL":

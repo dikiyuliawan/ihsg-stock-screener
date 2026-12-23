@@ -356,7 +356,7 @@ export function ScreenerWorkspace() {
             }`}
           >
             <div className="text-[11px] font-medium text-[#667085]">
-              Volume Breakout
+              Buy on Breakout
             </div>
             <div className="mt-1 flex items-baseline justify-between">
               <span className="text-xl font-extrabold font-mono-num text-[#111827]">
@@ -462,7 +462,7 @@ export function ScreenerWorkspace() {
                     ["ALL", "Semua"],
                     ["BUY", "Siap Entry"],
                     ["BOW", "BOW"],
-                    ["VBO", "Vol Breakout"],
+                    ["VBO", "BOB"],
                     ["PULLBACK", "Pullback"],
                     ["WAVE_IDEAL", "Wave 2/3"],
                   ] as const
