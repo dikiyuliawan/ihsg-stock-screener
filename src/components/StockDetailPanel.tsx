@@ -6,6 +6,7 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   BarChart3,
+  Building2,
   Check,
   Clock,
   Copy,
@@ -18,7 +19,7 @@ import {
   X,
   XCircle,
 } from "lucide-react";
-import { StockDetailResponse, StockSetup } from "@/lib/types";
+import { IdxIntelResponse, StockDetailResponse, StockSetup } from "@/lib/types";
 import {
   formatCompactIdr,
   formatIdrPrice,
@@ -27,8 +28,10 @@ import {
   getStrategyLabel,
   getVolumeSignalLabel,
 } from "@/lib/format";
+import { getPrimaryConglomerateForTicker } from "@/lib/market/conglomerates";
 import { StockChart } from "@/components/StockChart";
 import { LotRiskCalculator } from "@/components/LotRiskCalculator";
+import { IdxIntelPanel } from "@/components/IdxIntelPanel";
 
 export function ActionBadge({
   action,
@@ -102,6 +105,11 @@ interface StockDetailPanelProps {
   setup: StockSetup;
   detailData: StockDetailResponse | null;
   detailLoading: boolean;
+  idxIntel?: IdxIntelResponse | null;
+  idxIntelLoading?: boolean;
+  onRefreshIdxIntel?: () => void;
+  onLoadIdxFinancials?: () => void;
+  onSelectTicker?: (ticker: string) => void;
   compact?: boolean;
   onClose?: () => void;
 }
@@ -110,10 +118,22 @@ export function StockDetailPanel({
   setup,
   detailData,
   detailLoading,
+  idxIntel = null,
+  idxIntelLoading = false,
+  onRefreshIdxIntel,
+  onLoadIdxFinancials,
+  onSelectTicker,
   compact = false,
   onClose,
 }: StockDetailPanelProps) {
   const [copied, setCopied] = useState(false);
+
+  const localGroup = getPrimaryConglomerateForTicker(setup.ticker);
+  const activeIntel =
+    idxIntel && idxIntel.ticker === setup.ticker ? idxIntel : null;
+  const displayGroupName =
+    activeIntel?.conglomerate.groupName ?? localGroup?.name ?? null;
+  const confluenceTags = activeIntel?.confluenceTags ?? [];
 
   const handleCopy = async () => {
     try {
@@ -216,7 +236,33 @@ export function StockDetailPanel({
                 <span className="text-xs font-medium text-[#667085] bg-[#F2F4F7] px-2.5 py-0.5 rounded-full">
                   {setup.sector}
                 </span>
+                {displayGroupName && (
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#4338CA] bg-[#EEF2FF] border border-[#C7D2FE] px-2.5 py-0.5 rounded-full">
+                    <Building2 className="w-3 h-3" />
+                    {displayGroupName}
+                  </span>
+                )}
               </div>
+
+              {confluenceTags.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {confluenceTags.map((tag) => (
+                    <span
+                      key={tag.id}
+                      title={tag.detail}
+                      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold border ${
+                        tag.tone === "positive"
+                          ? "bg-[#ECFDF3] text-[#008A49] border-[#A6F4C5]"
+                          : tag.tone === "negative"
+                          ? "bg-[#FEF2F2] text-[#E53935] border-[#FECACA]"
+                          : "bg-[#F2F4F7] text-[#475467] border-[#EAECF0]"
+                      }`}
+                    >
+                      {tag.label}
+                    </span>
+                  ))}
+                </div>
+              )}
 
               <p className="text-xs text-[#667085]">{setup.name}</p>
 
@@ -614,6 +660,16 @@ export function StockDetailPanel({
             : "Chart belum tersedia."}
         </div>
       )}
+
+      {/* Panggil.net IDX Smart Money, KSEI & Conglomerate Intelligence */}
+      <IdxIntelPanel
+        ticker={setup.ticker}
+        intel={activeIntel}
+        loading={idxIntelLoading}
+        onRefresh={() => onRefreshIdxIntel?.()}
+        onLoadFinancials={() => onLoadIdxFinancials?.()}
+        onSelectTicker={onSelectTicker}
+      />
 
       {/* Bottom 2-Column Section: Reasons/Score/Backtest & IDR Lot Calculator */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

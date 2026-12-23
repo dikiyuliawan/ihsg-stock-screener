@@ -58,7 +58,7 @@ export function HeaderBar({
                 IHSG Scanner
               </h1>
               <p className="text-[11px] text-[#667085] mt-1 leading-none">
-                Teknikal • Volume • Elliott Wave
+                Teknikal • Elliott Wave • Konglomerasi & KSEI
                 {updatedLabel && (
                   <span className="hidden sm:inline font-mono-num text-[#98A2B3]">
                     {" "}

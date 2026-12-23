@@ -28,6 +28,10 @@ A clean, minimalist technical stock scanner built specifically for the **Indones
   - **IDR Lot & Risk Calculator** using standard `1 Lot = 100 shares` and estimated Indonesian brokerage fees (`0.15%` buy / `0.25%` sell).
 - **Walk-Forward Probability Calibration**
   - Runs a strictly causal historical walk-forward backtest per stock and applies Bayesian Beta-Binomial shrinkage to estimate TP1/TP2 probabilities, Profit Factor, and Expected Value (`EV` in `R`).
+- **Radar Konglomerasi IDX & Smart Money / KSEI (via Panggil.net — Rp0)**
+  - **Radar Rotasi Konglomerasi:** Mengelompokkan emiten ke 12 grup konglomerasi besar BEI (Barito, Salim, Adaro, Agung Sedayu, Djarum, Astra, Sinar Mas, Bakrie, Hapsoro, Emtek, Harita, BUMN) untuk mendeteksi *Group Rally*, *Akumulasi Grup*, saham *Leader*, dan kandidat *Laggard / Sympathy Play*.
+  - **Smart Money, KSEI & Fundamental (`idx.ownership`, `idx.shareholders`, `idx.conglomerates`, `idx.financials`):** Menampilkan grafik tren porsi asing 13 bulan, daftar pemegang saham >1% (KSEI) beserta perubahan `pp`, relasi saham satu grup, serta ringkasan pertumbuhan YoY & margin.
+  - **Strict Rp0 Guardrail & Cache:** Semua pemanggilan Panggil.net mengirim `X-Max-Charge-Idr: 0` + `Idempotency-Key` dan di-cache lokal (24 jam – 7 hari) agar hemat kuota gratis.
 - **On-Demand Custom Ticker Analysis**
   - Search any 4-letter IDX stock code outside the preset universe (e.g., `WIFI`, `SILO`, `BFIN`) to fetch `.JK` data and generate a full technical + Elliott Wave plan on the fly.
 
@@ -79,6 +83,17 @@ npm run test:watch # Run tests in watch mode
 | :--- | :--- |
 | `GET /api/scan?timeframe=1d&universe=all` | Scans the selected universe (`all`, `lq45`, `popular`) on `1h`, `1d`, or `1w` timeframe and returns ranked `StockSetup[]`, summary counts, and IHSG market pulse. |
 | `GET /api/stock/[ticker]?timeframe=1d` | Returns full technical analysis, Elliott Wave pivots, OHLCV candles, and EMA overlays for any valid IDX ticker (e.g., `BBCA`, `BREN`, `WIFI`). |
+| `GET /api/idx/intel/[ticker]` | Returns Conglomerate mapping, 13-month Foreign Ownership (`idx.ownership`), >1% KSEI Shareholders (`idx.shareholders`), and optional YoY Financials (`idx.financials`) via Panggil.net (`X-Max-Charge-Idr: 0`) with 24h–7d caching and local fallback. |
+| `GET /api/idx/status` | Reports whether `PANGGIL_KEY` is configured on the server without exposing credentials. |
+
+### Optional Environment Variables (Panggil.net IDX Intelligence)
+
+Copy `.env.example` to `.env.local` and set your Panggil.net live API key to unlock live KSEI ownership, >1% shareholders, and YoY financials (all free Rp0 IDX endpoints):
+
+```bash
+PANGGIL_KEY=pg_live_your_key_here
+PANGGIL_BASE_URL=https://panggil.net
+```
 
 ---
 

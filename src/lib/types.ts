@@ -256,6 +256,119 @@ export interface StockDetailResponse {
   marketPulse: MarketPulse | null;
 }
 
+// === Panggil.net IDX Intelligence & Conglomerate Radar ===
+
+export interface ConglomerateGroupDef {
+  id: string;
+  name: string;
+  controller: string;
+  accentBg: string;
+  accentText: string;
+  description: string;
+  tickers: string[];
+}
+
+export interface ForeignOwnershipPoint {
+  date: string;
+  foreignPct: number;
+  localPct: number;
+}
+
+export type ForeignFlowTrend =
+  | "ACCUMULATING"
+  | "DISTRIBUTING"
+  | "STABLE"
+  | "UNKNOWN";
+
+export interface ForeignOwnershipSummary {
+  asOf: string | null;
+  latestForeignPct: number | null;
+  latestLocalPct: number | null;
+  prevMonthForeignPct: number | null;
+  delta1mPp: number | null;
+  delta3mPp: number | null;
+  delta12mPp: number | null;
+  trend: ForeignFlowTrend;
+  series: ForeignOwnershipPoint[];
+}
+
+export interface ShareholderEntry {
+  name: string;
+  ownershipPct: number;
+  changePp: number | null;
+  shares: number | null;
+  category: string | null;
+}
+
+export interface ShareholdersSummary {
+  asOf: string | null;
+  previousAsOf: string | null;
+  totalMajorPct: number | null;
+  holders: ShareholderEntry[];
+}
+
+export interface ConglomerateIntel {
+  source: "panggil" | "local" | "hybrid";
+  asOf: string | null;
+  groupId: string | null;
+  groupName: string | null;
+  controller: string | null;
+  relatedTickers: string[];
+  allGroupNames: string[];
+}
+
+export interface FinancialsSummary {
+  period: string | null;
+  revenueGrowthYoYPct: number | null;
+  netIncomeGrowthYoYPct: number | null;
+  grossMarginPct: number | null;
+  operatingMarginPct: number | null;
+  netMarginPct: number | null;
+}
+
+export interface IdxConfluenceTag {
+  id: string;
+  label: string;
+  tone: "positive" | "negative" | "neutral" | "info";
+  detail: string;
+}
+
+export interface IdxIntelResponse {
+  ticker: string;
+  configured: boolean;
+  source: "panggil" | "cached" | "local-fallback";
+  fetchedAt: number;
+  cacheExpiresAt: number | null;
+  conglomerate: ConglomerateIntel;
+  ownership: ForeignOwnershipSummary | null;
+  shareholders: ShareholdersSummary | null;
+  financials: FinancialsSummary | null;
+  confluenceTags: IdxConfluenceTag[];
+  warnings: string[];
+}
+
+export type GroupRotationStatus =
+  | "HOT_RALLY"
+  | "AKUMULASI_GRUP"
+  | "MIXED"
+  | "TERTEKAN";
+
+export interface ConglomerateBreadth {
+  group: ConglomerateGroupDef;
+  scannedSetups: StockSetup[];
+  unscannedTickers: string[];
+  buyCount: number;
+  watchCount: number;
+  akumulasiCount: number;
+  breakoutCount: number;
+  greenCount: number;
+  avgChangePct: number;
+  avgScore: number;
+  leader: StockSetup | null;
+  laggardCandidate: StockSetup | null;
+  rotationStatus: GroupRotationStatus;
+}
+
 export function getHtfForTimeframe(tf: Timeframe): HtfTimeframe {
   switch (tf) {
     case "1h":

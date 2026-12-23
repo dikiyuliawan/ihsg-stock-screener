@@ -4,12 +4,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
+  Building2,
   ChevronDown,
   ChevronUp,
+  LayoutList,
   Search,
   Sparkles,
+  X,
 } from "lucide-react";
 import {
+  IdxIntelResponse,
   ScanResponse,
   SectorName,
   StockDetailResponse,
@@ -19,17 +23,26 @@ import {
 } from "@/lib/types";
 import { ALL_SECTORS, normalizeIdxTicker } from "@/lib/market/universe";
 import {
+  CONGLOMERATE_BY_ID,
+  IDX_CONGLOMERATES,
+  computeConglomerateBreadth,
+  getPrimaryConglomerateForTicker,
+} from "@/lib/market/conglomerates";
+import {
   formatCompactIdr,
   formatIdrPrice,
   formatSignedPct,
   getStrategyShortTag,
 } from "@/lib/format";
 import { HeaderBar } from "@/components/HeaderBar";
+import { ConglomerateRadarView } from "@/components/ConglomerateRadarView";
 import {
   ActionBadge,
   StockDetailPanel,
   WavePill,
 } from "@/components/StockDetailPanel";
+
+type WorkspaceView = "SCREENER" | "CONGLOMERATE";
 
 type QuickFilter =
   | "ALL"
@@ -78,10 +91,12 @@ function getSectorAvatarStyle(sector: SectorName): string {
 
 export function ScreenerWorkspace() {
   const isDesktop = useIsDesktop();
+  const [workspaceView, setWorkspaceView] = useState<WorkspaceView>("SCREENER");
   const [timeframe, setTimeframe] = useState<Timeframe>("1d");
   const [universe, setUniverse] = useState<UniverseId>("all");
   const [quickFilter, setQuickFilter] = useState<QuickFilter>("ALL");
   const [sectorFilter, setSectorFilter] = useState<SectorName | "ALL">("ALL");
+  const [conglomerateFilter, setConglomerateFilter] = useState<string>("ALL");
   const [sortBy, setSortBy] = useState<SortBy>("SCORE");
   const [searchQuery, setSearchQuery] = useState("");
 
@@ -97,7 +112,16 @@ export function ScreenerWorkspace() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [customLookupError, setCustomLookupError] = useState<string | null>(null);
 
+  const [idxIntel, setIdxIntel] = useState<IdxIntelResponse | null>(null);
+  const [idxIntelLoading, setIdxIntelLoading] = useState(false);
+  const idxIntelCacheRef = useRef<Map<string, IdxIntelResponse>>(new Map());
+  const selectedTickerRef = useRef<string | null>(null);
+
   const rowRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  useEffect(() => {
+    selectedTickerRef.current = selectedTicker;
+  }, [selectedTicker]);
 
   const fetchScan = useCallback(async (tf: Timeframe, u: UniverseId) => {
     setScanLoading(true);
@@ -185,6 +209,72 @@ export function ScreenerWorkspace() {
     };
   }, [selectedTicker, timeframe, scanData?.setups]);
 
+  const fetchIdxIntel = useCallback(
+    async (
+      ticker: string,
+      options?: { refresh?: boolean; includeFinancials?: boolean }
+    ) => {
+      const upper = normalizeIdxTicker(ticker);
+      if (!upper) return;
+
+      const cacheEntry = idxIntelCacheRef.current.get(upper);
+      if (
+        cacheEntry &&
+        !options?.refresh &&
+        (!options?.includeFinancials || cacheEntry.financials !== null)
+      ) {
+        setIdxIntel(cacheEntry);
+        return;
+      }
+
+      setIdxIntelLoading(true);
+      try {
+        const params = new URLSearchParams();
+        if (options?.refresh) params.set("refresh", "1");
+        if (options?.includeFinancials) params.set("includeFinancials", "1");
+        const qs = params.toString();
+        const url = `/api/idx/intel/${encodeURIComponent(upper)}${
+          qs ? `?${qs}` : ""
+        }`;
+        const res = await fetch(url, { cache: "no-store" });
+        if (!res.ok) return;
+        const json = (await res.json()) as IdxIntelResponse;
+        idxIntelCacheRef.current.set(upper, json);
+        if (selectedTickerRef.current === upper) {
+          setIdxIntel(json);
+        }
+      } catch {
+        // Non-blocking: technical detail continues working cleanly
+      } finally {
+        if (selectedTickerRef.current === upper) {
+          setIdxIntelLoading(false);
+        }
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (!selectedTicker) return;
+    const cached = idxIntelCacheRef.current.get(selectedTicker);
+    if (cached) {
+      setIdxIntel(cached);
+    } else {
+      setIdxIntel(null);
+      fetchIdxIntel(selectedTicker);
+    }
+  }, [selectedTicker, fetchIdxIntel]);
+
+  const hotConglomerateCount = useMemo(() => {
+    const list = scanData?.setups ?? [];
+    if (list.length === 0) return 0;
+    return computeConglomerateBreadth(list).filter(
+      (b) =>
+        b.rotationStatus === "HOT_RALLY" ||
+        b.rotationStatus === "AKUMULASI_GRUP"
+    ).length;
+  }, [scanData?.setups]);
+
   const normalizedQuery = useMemo(
     () => normalizeIdxTicker(searchQuery),
     [searchQuery]
@@ -209,6 +299,10 @@ export function ScreenerWorkspace() {
       )
         return false;
       if (sectorFilter !== "ALL" && s.sector !== sectorFilter) return false;
+      if (conglomerateFilter !== "ALL") {
+        const grp = CONGLOMERATE_BY_ID.get(conglomerateFilter);
+        if (!grp || !grp.tickers.includes(s.ticker)) return false;
+      }
       if (
         q &&
         !s.ticker.toLowerCase().includes(q) &&
@@ -241,7 +335,7 @@ export function ScreenerWorkspace() {
       });
     }
     return sorted;
-  }, [scanData, quickFilter, sectorFilter, sortBy, searchQuery]);
+  }, [scanData, quickFilter, sectorFilter, conglomerateFilter, sortBy, searchQuery]);
 
   const canOfferCustomLookup =
     normalizedQuery.length === 4 &&
@@ -282,9 +376,32 @@ export function ScreenerWorkspace() {
   };
 
   const handleCustomLookup = (ticker: string) => {
+    setWorkspaceView("SCREENER");
     setSelectedTicker(ticker);
     setExpandedMobileTicker(ticker);
   };
+
+  const handleSelectGroupFilter = (groupId: string) => {
+    setConglomerateFilter(groupId);
+    setQuickFilter("ALL");
+    setSectorFilter("ALL");
+    setWorkspaceView("SCREENER");
+    const grp = CONGLOMERATE_BY_ID.get(groupId);
+    if (grp && scanData?.setups) {
+      const firstMember = scanData.setups.find((s) =>
+        grp.tickers.includes(s.ticker)
+      );
+      if (firstMember) {
+        setSelectedTicker(firstMember.ticker);
+        setExpandedMobileTicker(firstMember.ticker);
+      }
+    }
+  };
+
+  const activeConglomerateDef =
+    conglomerateFilter !== "ALL"
+      ? CONGLOMERATE_BY_ID.get(conglomerateFilter) ?? null
+      : null;
 
   const summary = scanData?.summary;
 
@@ -302,11 +419,70 @@ export function ScreenerWorkspace() {
       />
 
       <main className="flex-1 max-w-[1400px] w-full mx-auto px-3.5 sm:px-6 py-4 sm:py-5 space-y-4">
+        {/* Workspace View Switcher: Screener Emiten vs Radar Konglomerasi */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="inline-flex items-center rounded-xl bg-white p-1 border border-[#EAECF0] shadow-[0_1px_2px_rgba(16,24,40,0.03)]">
+            <button
+              type="button"
+              onClick={() => setWorkspaceView("SCREENER")}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                workspaceView === "SCREENER"
+                  ? "bg-[#111827] text-white shadow-xs"
+                  : "text-[#475467] hover:text-[#111827]"
+              }`}
+            >
+              <LayoutList className="w-3.5 h-3.5" />
+              <span>Screener Emiten</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setWorkspaceView("CONGLOMERATE")}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                workspaceView === "CONGLOMERATE"
+                  ? "bg-[#111827] text-white shadow-xs"
+                  : "text-[#475467] hover:text-[#111827]"
+              }`}
+            >
+              <Building2 className="w-3.5 h-3.5" />
+              <span>Radar Konglomerasi</span>
+              {hotConglomerateCount > 0 && (
+                <span
+                  className={`ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-mono-num font-bold ${
+                    workspaceView === "CONGLOMERATE"
+                      ? "bg-[#00AA5B] text-white"
+                      : "bg-[#ECFDF3] text-[#008A49]"
+                  }`}
+                >
+                  {hotConglomerateCount}
+                </span>
+              )}
+            </button>
+          </div>
+
+          {activeConglomerateDef && workspaceView === "SCREENER" && (
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-[#EEF2FF] border border-[#C7D2FE] px-3 py-1 text-xs font-semibold text-[#4338CA]">
+              <Building2 className="w-3.5 h-3.5" />
+              <span>Filter Grup: {activeConglomerateDef.name}</span>
+              <button
+                type="button"
+                onClick={() => setConglomerateFilter("ALL")}
+                aria-label="Hapus filter grup konglomerasi"
+                className="ml-0.5 rounded-full hover:bg-white/70 p-0.5"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          )}
+        </div>
+
         {/* Clean Minimalist Summary KPI Strip */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
           <button
             type="button"
-            onClick={() => setQuickFilter("BUY")}
+            onClick={() => {
+              setWorkspaceView("SCREENER");
+              setQuickFilter("BUY");
+            }}
             className={`text-left rounded-2xl border p-3.5 transition-all bg-white shadow-[0_1px_2px_rgba(16,24,40,0.03)] ${
               quickFilter === "BUY"
                 ? "border-[#00AA5B] ring-2 ring-[#00AA5B]/15"
@@ -328,7 +504,10 @@ export function ScreenerWorkspace() {
 
           <button
             type="button"
-            onClick={() => setQuickFilter("BOW")}
+            onClick={() => {
+              setWorkspaceView("SCREENER");
+              setQuickFilter("BOW");
+            }}
             className={`text-left rounded-2xl border p-3.5 transition-all bg-white shadow-[0_1px_2px_rgba(16,24,40,0.03)] ${
               quickFilter === "BOW"
                 ? "border-[#2563EB] ring-2 ring-[#2563EB]/15"
@@ -348,7 +527,10 @@ export function ScreenerWorkspace() {
 
           <button
             type="button"
-            onClick={() => setQuickFilter("VBO")}
+            onClick={() => {
+              setWorkspaceView("SCREENER");
+              setQuickFilter("VBO");
+            }}
             className={`text-left rounded-2xl border p-3.5 transition-all bg-white shadow-[0_1px_2px_rgba(16,24,40,0.03)] ${
               quickFilter === "VBO"
                 ? "border-[#00AA5B] ring-2 ring-[#00AA5B]/15"
@@ -368,7 +550,10 @@ export function ScreenerWorkspace() {
 
           <button
             type="button"
-            onClick={() => setQuickFilter("WAVE_IDEAL")}
+            onClick={() => {
+              setWorkspaceView("SCREENER");
+              setQuickFilter("WAVE_IDEAL");
+            }}
             className={`text-left rounded-2xl border p-3.5 transition-all bg-white shadow-[0_1px_2px_rgba(16,24,40,0.03)] ${
               quickFilter === "WAVE_IDEAL"
                 ? "border-[#4F46E5] ring-2 ring-[#4F46E5]/15"
@@ -407,7 +592,15 @@ export function ScreenerWorkspace() {
           </div>
         )}
 
-        {/* Main 2-Column Screener Workspace */}
+        {/* Main Workspace: Either Conglomerate Radar OR 2-Column Screener */}
+        {workspaceView === "CONGLOMERATE" ? (
+          <ConglomerateRadarView
+            setups={scanData?.setups ?? []}
+            loading={scanLoading}
+            onSelectGroupFilter={handleSelectGroupFilter}
+            onSelectTicker={handleCustomLookup}
+          />
+        ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* LEFT COLUMN: Stockbit-style Minimalist Screener List */}
           <section className="lg:col-span-4 rounded-2xl border border-[#EAECF0] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-hidden flex flex-col lg:max-h-[calc(100vh-110px)] lg:sticky lg:top-[74px]">
@@ -482,7 +675,7 @@ export function ScreenerWorkspace() {
                 ))}
               </div>
 
-              {/* Sector & Sort Controls */}
+              {/* Sector, Conglomerate & Sort Controls */}
               <div className="grid grid-cols-2 gap-2">
                 <select
                   aria-label="Filter Sektor"
@@ -511,6 +704,20 @@ export function ScreenerWorkspace() {
                   <option value="CHANGE">Urut: % Kenaikan</option>
                   <option value="VALUE">Urut: Nilai Transaksi</option>
                 </select>
+
+                <select
+                  aria-label="Filter Grup Konglomerasi"
+                  value={conglomerateFilter}
+                  onChange={(e) => setConglomerateFilter(e.target.value)}
+                  className="col-span-2 rounded-lg bg-[#F9FAFB] border border-[#EAECF0] px-2.5 py-1.5 text-[11px] font-medium text-[#344054] focus:outline-none focus:border-[#00AA5B]"
+                >
+                  <option value="ALL">Semua Grup Konglomerasi</option>
+                  {IDX_CONGLOMERATES.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.name} ({g.controller})
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 
@@ -534,6 +741,17 @@ export function ScreenerWorkspace() {
                       setup={detailData.setup}
                       detailData={detailData}
                       detailLoading={detailLoading}
+                      idxIntel={idxIntel}
+                      idxIntelLoading={idxIntelLoading}
+                      onRefreshIdxIntel={() =>
+                        fetchIdxIntel(detailData.setup.ticker, { refresh: true })
+                      }
+                      onLoadIdxFinancials={() =>
+                        fetchIdxIntel(detailData.setup.ticker, {
+                          includeFinancials: true,
+                        })
+                      }
+                      onSelectTicker={handleCustomLookup}
                       compact
                       onClose={() => setSelectedTicker(scanData?.setups[0]?.ticker ?? null)}
                     />
@@ -554,12 +772,15 @@ export function ScreenerWorkspace() {
                   <p className="text-xs text-[#667085]">
                     Tidak ada emiten yang sesuai filter saat ini.
                   </p>
-                  {quickFilter !== "ALL" || sectorFilter !== "ALL" ? (
+                  {quickFilter !== "ALL" ||
+                  sectorFilter !== "ALL" ||
+                  conglomerateFilter !== "ALL" ? (
                     <button
                       type="button"
                       onClick={() => {
                         setQuickFilter("ALL");
                         setSectorFilter("ALL");
+                        setConglomerateFilter("ALL");
                         setSearchQuery("");
                       }}
                       className="text-xs font-semibold text-[#00AA5B] hover:underline"
@@ -582,6 +803,7 @@ export function ScreenerWorkspace() {
                     detailData.setup.ticker === item.ticker
                       ? detailData.setup
                       : item;
+                  const rowGroup = getPrimaryConglomerateForTicker(item.ticker);
 
                   return (
                     <div
@@ -631,6 +853,14 @@ export function ScreenerWorkspace() {
                               <span>RVOL {item.volume.rvol}x</span>
                               <span>•</span>
                               <span>{formatCompactIdr(item.volume.avgValueIdr)}</span>
+                              {rowGroup && (
+                                <>
+                                  <span>•</span>
+                                  <span className="font-sans font-semibold text-[#4338CA] truncate">
+                                    {rowGroup.name.replace("Grup ", "")}
+                                  </span>
+                                </>
+                              )}
                             </div>
                           </div>
                         </div>
@@ -676,6 +906,17 @@ export function ScreenerWorkspace() {
                             setup={rowSetup}
                             detailData={detailData}
                             detailLoading={detailLoading}
+                            idxIntel={idxIntel}
+                            idxIntelLoading={idxIntelLoading}
+                            onRefreshIdxIntel={() =>
+                              fetchIdxIntel(rowSetup.ticker, { refresh: true })
+                            }
+                            onLoadIdxFinancials={() =>
+                              fetchIdxIntel(rowSetup.ticker, {
+                                includeFinancials: true,
+                              })
+                            }
+                            onSelectTicker={handleCustomLookup}
                             compact
                             onClose={() => setExpandedMobileTicker(null)}
                           />
@@ -702,6 +943,17 @@ export function ScreenerWorkspace() {
                   setup={activeSetup}
                   detailData={detailData}
                   detailLoading={detailLoading}
+                  idxIntel={idxIntel}
+                  idxIntelLoading={idxIntelLoading}
+                  onRefreshIdxIntel={() =>
+                    fetchIdxIntel(activeSetup.ticker, { refresh: true })
+                  }
+                  onLoadIdxFinancials={() =>
+                    fetchIdxIntel(activeSetup.ticker, {
+                      includeFinancials: true,
+                    })
+                  }
+                  onSelectTicker={handleCustomLookup}
                 />
               )
             ) : (
@@ -711,6 +963,7 @@ export function ScreenerWorkspace() {
             )}
           </section>
         </div>
+        )}
 
         <p className="lg:hidden text-[11px] text-[#98A2B3] text-center pt-2 pb-4 px-2">
           Disclaimer: Hasil pemindaian teknikal, estimasi Elliott Wave, dan backtest historis bersifat alat bantu riset dan bukan ajakan membeli/menjual saham.
